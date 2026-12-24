@@ -23,9 +23,9 @@ class XtreamClient {
   /// thresholds.
   XtreamClient({
     required String url,
-    String? port,
     required String username,
     required String password,
+    String? port,
     http.Client? httpClient,
     ParserOptions parserOptions = const ParserOptions(),
     EndpointConfig endpointConfig = const EndpointConfig(),
@@ -543,18 +543,14 @@ class XtreamClient {
     required JsonParseResult<T> Function(JsonParseRequest request) parser,
   }) async {
     final response = await _fetch(uri);
-    final parseRequest = JsonParseRequest(
-      body: response.body,
-      mode: _parserOptions.mode,
-    );
-
-    final parsed =
-        await _parseExecutor.execute<JsonParseRequest, JsonParseResult<T>>(
-      input: parseRequest,
-      job: parser,
+    final mode = _parserOptions.mode;
+    final parsed = await _parseExecutor.execute<List<int>, JsonParseResult<T>>(
+      input: response.bytes,
+      job: (bytes) =>
+          parser(JsonParseRequest(body: utf8.decode(bytes), mode: mode)),
       options: _parserOptions,
       payloadType: ParsePayloadType.json,
-      payloadBytes: response.sizeBytes,
+      payloadBytes: response.bytes.length,
     );
 
     return ApiResult(
@@ -569,12 +565,12 @@ class XtreamClient {
     required T Function(String xml) parser,
   }) async {
     final response = await _fetch(uri);
-    final data = await _parseExecutor.execute<String, T>(
-      input: response.body,
-      job: parser,
+    final data = await _parseExecutor.execute<List<int>, T>(
+      input: response.bytes,
+      job: (bytes) => parser(utf8.decode(bytes)),
       options: _parserOptions,
       payloadType: ParsePayloadType.xml,
-      payloadBytes: response.sizeBytes,
+      payloadBytes: response.bytes.length,
     );
 
     return ApiResult(
@@ -603,10 +599,8 @@ class XtreamClient {
       );
     }
 
-    final body = utf8.decode(bodyBytes);
     return _RawResponse(
-      body: body,
-      sizeBytes: bodyBytes.length,
+      bytes: bodyBytes,
       meta: meta,
     );
   }
@@ -684,13 +678,11 @@ class XtreamClient {
 
 class _RawResponse {
   const _RawResponse({
-    required this.body,
-    required this.sizeBytes,
+    required this.bytes,
     required this.meta,
   });
 
-  final String body;
-  final int sizeBytes;
+  final List<int> bytes;
   final HttpMeta meta;
 }
 
@@ -706,10 +698,10 @@ class _ResolvedUrls {
 
   factory _ResolvedUrls.fromConnection({
     required String url,
-    String? port,
     required String username,
     required String password,
     required EndpointConfig endpointConfig,
+    String? port,
   }) {
     final root = _rootUri(url, port);
     final authQuery = <String, String>{

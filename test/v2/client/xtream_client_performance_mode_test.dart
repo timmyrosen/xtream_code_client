@@ -1,15 +1,43 @@
+import 'dart:convert';
+
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
 import 'package:test/test.dart';
 import 'package:xtream_code_client/xtream_code_client.dart';
 
 void main() {
+  test('background JSON and XML, UTF-8 => preserve names', () async {
+    final client = XtreamClient(
+      url: 'https://example.com',
+      username: 'user',
+      password: 'pass',
+      parserOptions: const ParserOptions(
+        backgroundParsingMode: BackgroundParsingMode.always,
+      ),
+      httpClient: MockClient((request) async {
+        final body = request.url.path.endsWith('/xmltv.php')
+            ? '<tv><channel id="c1"><display-name>Åland 東京</display-name></channel></tv>'
+            : '[{"category_id":"1","category_name":"Åland 東京"}]';
+        return Response.bytes(utf8.encode(body), 200);
+      }),
+    );
+    addTearDown(client.close);
+    expect(
+      (await client.liveStreamCategoriesData()).single.categoryName,
+      'Åland 東京',
+    );
+    expect(
+      (await client.epgLiteData()).channels.single.displayNames.single,
+      'Åland 東京',
+    );
+  });
+
   test('routes json/xml parsing through configured parse executor', () async {
     final recorder = _RecordingParseExecutor();
     final mock = MockClient((request) async {
       if (request.url.path.endsWith('/xmltv.php')) {
         return Response(
-          '<tv><channel id=\"c1\"><display-name>C1</display-name></channel></tv>',
+          '<tv><channel id="c1"><display-name>C1</display-name></channel></tv>',
           200,
         );
       }
@@ -22,7 +50,6 @@ void main() {
       password: 'pass',
       httpClient: mock,
       parserOptions: const ParserOptions(
-        mode: ParseMode.lenient,
         backgroundParsingMode: BackgroundParsingMode.always,
       ),
       parseExecutor: recorder,
@@ -61,6 +88,8 @@ class _RecordingParseExecutor extends ParseExecutor {
     required ParsePayloadType payloadType,
     required int payloadBytes,
   }) async {
+    expect(input, isA<List<int>>());
+    expect((input as List<int>).length, payloadBytes);
     calls++;
     payloadTypes.add(payloadType);
     modes.add(options.backgroundParsingMode);

@@ -2,6 +2,10 @@ import 'package:test/test.dart';
 import 'package:xtream_code_client/xtream_code_client.dart';
 
 void main() {
+  // Timeshift paths use local wall time. Pass the corresponding UTC instant
+  // so the tests still exercise the client's conversion back to local time.
+  final startUtc = DateTime(2026, 2, 11, 14, 5).toUtc();
+
   test('builds timeshift URL from connection credentials', () {
     final client = XtreamClient(
       url: 'https://example.com',
@@ -11,7 +15,7 @@ void main() {
 
     final result = client.timeshiftUrl(
       streamId: 55,
-      start: DateTime.utc(2026, 2, 11, 14, 5),
+      start: startUtc,
       duration: const Duration(minutes: 95),
     );
 
@@ -32,7 +36,7 @@ void main() {
 
     final result = client.timeshiftUrl(
       streamId: 55,
-      start: DateTime.utc(2026, 2, 11, 14, 5),
+      start: startUtc,
       duration: Duration.zero,
       outputFormat: 'm3u8',
     );
@@ -55,7 +59,7 @@ void main() {
     expect(
       () => client.timeshiftUrl(
         streamId: 77,
-        start: DateTime.utc(2026, 1, 1, 10, 0),
+        start: DateTime.utc(2026, 1, 1, 10),
         duration: const Duration(minutes: 30),
       ),
       throwsA(isA<RequestException>()),
