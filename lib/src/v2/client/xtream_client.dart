@@ -11,6 +11,7 @@ import 'package:xtream_code_client/src/v2/core/parse_executor_default.dart';
 import 'package:xtream_code_client/src/v2/core/parser_options.dart';
 import 'package:xtream_code_client/src/v2/core/request_exception.dart';
 import 'package:xtream_code_client/src/v2/model/models.dart';
+import 'package:xtream_code_client/src/xmltv_decoder.dart';
 
 /// Canonical v2 client with resilient parsing and structured diagnostics.
 class XtreamClient {
@@ -567,7 +568,7 @@ class XtreamClient {
     final response = await _fetch(uri);
     final data = await _parseExecutor.execute<List<int>, T>(
       input: response.bytes,
-      job: (bytes) => parser(utf8.decode(bytes)),
+      job: (bytes) => parser(decodeXmltv(bytes)),
       options: _parserOptions,
       payloadType: ParsePayloadType.xml,
       payloadBytes: response.bytes.length,

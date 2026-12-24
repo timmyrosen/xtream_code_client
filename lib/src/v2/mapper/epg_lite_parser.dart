@@ -1,142 +1,168 @@
 import 'package:xml/xml_events.dart';
 import 'package:xtream_code_client/src/v2/model/epg_lite.dart';
+import 'package:xtream_code_client/src/xmltv_events.dart';
 
 /// Streaming XMLTV parser that extracts a lightweight EPG representation.
 class EpgLiteParser {
   EpgLite parse(String xml) {
-    final channels = <EpgLiteChannel>[];
-    final programmes = <EpgLiteProgramme>[];
-
-    String? channelId;
-    List<String>? displayNames;
-
-    String? programmeChannelId;
-    DateTime? programmeStart;
-    DateTime? programmeStop;
-    String? programmeTitle;
-    String? programmeDescription;
-
-    String? activeTextField;
-    StringBuffer? textBuffer;
-
-    void beginTextField(String field) {
-      activeTextField = field;
-      textBuffer = StringBuffer();
+    final reader = _LiteReader();
+    for (final event in parseEvents(xml, withBuffer: false)) {
+      reader.add(event);
     }
+    return reader.guide;
+  }
 
-    void flushTextField(String field) {
-      if (activeTextField != field || textBuffer == null) {
+  /// Parse in bounded batches while keeping split XML fields intact.
+  Stream<EpgLite> parseBatches(Stream<String> input) async* {
+    var reader = _LiteReader();
+    await for (final events in xmltvEvents(input)) {
+      for (final event in events) {
+        reader.add(event);
+        if (reader.programmes.length + reader.channels.length >= 500) {
+          yield reader.guide;
+          reader = _LiteReader();
+        }
+      }
+    }
+    if (reader.programmes.isNotEmpty || reader.channels.isNotEmpty) {
+      yield reader.guide;
+    }
+  }
+}
+
+class _LiteReader {
+  EpgLite get guide => EpgLite(channels: channels, programmes: programmes);
+  final channels = <EpgLiteChannel>[];
+  final programmes = <EpgLiteProgramme>[];
+
+  String? channelId;
+  List<String>? displayNames;
+
+  String? programmeChannelId;
+  DateTime? programmeStart;
+  DateTime? programmeStop;
+  String? programmeTitle;
+  String? programmeDescription;
+
+  String? activeTextField;
+  StringBuffer? textBuffer;
+
+  void beginTextField(String field) {
+    activeTextField = field;
+    textBuffer = StringBuffer();
+  }
+
+  void flushTextField(String field) {
+    if (activeTextField != field || textBuffer == null) {
+      return;
+    }
+    final text = textBuffer.toString().trim();
+    if (field == 'display-name') {
+      final names = displayNames;
+      if (text.isNotEmpty && names != null) {
+        names.add(text);
+      }
+    } else if (field == 'title') {
+      if (text.isNotEmpty) {
+        programmeTitle = text;
+      }
+    } else if (field == 'desc') {
+      if (text.isNotEmpty) {
+        programmeDescription = text;
+      }
+    }
+    activeTextField = null;
+    textBuffer = null;
+  }
+
+  void add(XmlEvent event) {
+    if (event is XmlStartElementEvent) {
+      final name = event.name;
+      if (name == 'channel') {
+        channelId = _attribute(event, 'id') ?? '';
+        displayNames = <String>[];
         return;
       }
-      final text = textBuffer.toString().trim();
-      if (field == 'display-name') {
-        final names = displayNames;
-        if (text.isNotEmpty && names != null) {
-          names.add(text);
-        }
-      } else if (field == 'title') {
-        if (text.isNotEmpty) {
-          programmeTitle = text;
-        }
-      } else if (field == 'desc') {
-        if (text.isNotEmpty) {
-          programmeDescription = text;
-        }
+
+      if (name == 'programme') {
+        programmeChannelId = _attribute(event, 'channel') ?? '';
+        programmeStart = _parseXmltvDateTime(_attribute(event, 'start'));
+        programmeStop = _parseXmltvDateTime(_attribute(event, 'stop'));
+        programmeTitle = null;
+        programmeDescription = null;
+        return;
       }
-      activeTextField = null;
-      textBuffer = null;
+
+      if (name == 'display-name' && displayNames != null) {
+        beginTextField(name);
+        return;
+      }
+
+      if (name == 'title' && programmeChannelId != null) {
+        beginTextField(name);
+        return;
+      }
+
+      if (name == 'desc' && programmeChannelId != null) {
+        beginTextField(name);
+      }
+      return;
     }
 
-    for (final event in parseEvents(xml, withBuffer: false)) {
-      if (event is XmlStartElementEvent) {
-        final name = event.name;
-        if (name == 'channel') {
-          channelId = _attribute(event, 'id') ?? '';
-          displayNames = <String>[];
-          continue;
-        }
-
-        if (name == 'programme') {
-          programmeChannelId = _attribute(event, 'channel') ?? '';
-          programmeStart = _parseXmltvDateTime(_attribute(event, 'start'));
-          programmeStop = _parseXmltvDateTime(_attribute(event, 'stop'));
-          programmeTitle = null;
-          programmeDescription = null;
-          continue;
-        }
-
-        if (name == 'display-name' && displayNames != null) {
-          beginTextField(name);
-          continue;
-        }
-
-        if (name == 'title' && programmeChannelId != null) {
-          beginTextField(name);
-          continue;
-        }
-
-        if (name == 'desc' && programmeChannelId != null) {
-          beginTextField(name);
-        }
-        continue;
+    if (event is XmlCDATAEvent) {
+      textBuffer?.write(event.value);
+      return;
+    }
+    if (event is XmlTextEvent) {
+      if (textBuffer != null) {
+        textBuffer!.write(event.value);
       }
-
-      if (event is XmlTextEvent) {
-        if (textBuffer != null) {
-          textBuffer!.write(event.value);
-        }
-        continue;
-      }
-
-      if (event is XmlEndElementEvent) {
-        final name = event.name;
-
-        if (name == 'display-name') {
-          flushTextField('display-name');
-          continue;
-        }
-
-        if (name == 'title') {
-          flushTextField('title');
-          continue;
-        }
-
-        if (name == 'desc') {
-          flushTextField('desc');
-          continue;
-        }
-
-        if (name == 'channel') {
-          channels.add(EpgLiteChannel(
-            id: channelId ?? '',
-            displayNames: displayNames ?? const <String>[],
-          ));
-          channelId = null;
-          displayNames = null;
-          continue;
-        }
-
-        if (name == 'programme') {
-          programmes.add(EpgLiteProgramme(
-            channelId: programmeChannelId ?? '',
-            start: programmeStart,
-            stop: programmeStop,
-            title: programmeTitle,
-            description: programmeDescription,
-          ));
-          programmeChannelId = null;
-          programmeStart = null;
-          programmeStop = null;
-          programmeTitle = null;
-          programmeDescription = null;
-        }
-      }
+      return;
     }
 
-    return EpgLite(
-      channels: channels,
-      programmes: programmes,
-    );
+    if (event is XmlEndElementEvent) {
+      final name = event.name;
+
+      if (name == 'display-name') {
+        flushTextField('display-name');
+        return;
+      }
+
+      if (name == 'title') {
+        flushTextField('title');
+        return;
+      }
+
+      if (name == 'desc') {
+        flushTextField('desc');
+        return;
+      }
+
+      if (name == 'channel') {
+        channels.add(EpgLiteChannel(
+          id: channelId ?? '',
+          displayNames: displayNames ?? const <String>[],
+        ));
+        channelId = null;
+        displayNames = null;
+        return;
+      }
+
+      if (name == 'programme') {
+        programmes.add(EpgLiteProgramme(
+          channelId: programmeChannelId ?? '',
+          start: programmeStart,
+          stop: programmeStop,
+          title: programmeTitle,
+          description: programmeDescription,
+        ));
+        programmeChannelId = null;
+        programmeStart = null;
+        programmeStop = null;
+        programmeTitle = null;
+        programmeDescription = null;
+      }
+    }
   }
 
   static String? _attribute(XmlStartElementEvent event, String name) {

@@ -34,6 +34,7 @@ export 'src/v2/core/parse_executor_default.dart';
 export 'src/v2/core/parse_warning.dart';
 export 'src/v2/core/parser_options.dart';
 export 'src/v2/core/request_exception.dart';
+export 'src/v2/mapper/epg_lite_parser.dart';
 export 'src/v2/model/models.dart';
 export 'src/xtream_client.dart';
 export 'src/xtream_code_client.dart';

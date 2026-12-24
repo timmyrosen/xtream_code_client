@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:http/http.dart';
 import 'package:http/http.dart' as http;
 import 'package:xtream_code_client/src/epg_parser.dart';
@@ -12,15 +14,11 @@ import 'package:xtream_code_client/src/model/series_info.dart';
 import 'package:xtream_code_client/src/model/series_items.dart';
 import 'package:xtream_code_client/src/model/vod_info.dart';
 import 'package:xtream_code_client/src/model/vod_items.dart';
-import 'package:xtream_code_client/src/v2/client/parse_jobs.dart';
 import 'package:xtream_code_client/src/v2/compat/legacy_xtream_client.dart';
 import 'package:xtream_code_client/src/v2/core/parse_executor.dart';
 import 'package:xtream_code_client/src/v2/core/parse_executor_default.dart';
 import 'package:xtream_code_client/src/v2/core/parser_options.dart';
-
-EPG _parseFullEpgWithChannels(String xml) {
-  return EpgParser().parse(xml, includeChannels: true);
-}
+import 'package:xtream_code_client/src/xmltv_decoder.dart';
 
 /// Legacy API wrapper. Prefer `XtreamClient` from `src/v2/client`.
 @Deprecated('Use XtreamClient from src/v2/client/xtream_client.dart')
@@ -136,11 +134,27 @@ Future<EPG> getEpgByUrl({
     );
   }
 
-  return parseExecutor.execute<String, EPG>(
-    input: response.body,
-    job: includeChannels ? _parseFullEpgWithChannels : parseFullEpg,
+  final Encoding encoding = xmltvEncoding(response.headers['content-type']);
+  return parseExecutor.execute<List<int>, EPG>(
+    input: response.bodyBytes,
+    job: (bytes) => EpgParser().parse(
+      decodeXmltv(bytes, encoding: encoding),
+      includeChannels: includeChannels,
+    ),
     options: parserOptions,
     payloadType: ParsePayloadType.xml,
     payloadBytes: response.bodyBytes.length,
   );
+}
+
+/// XMLTV defaults to UTF-8 unless the provider declares another charset.
+Encoding xmltvEncoding(String? contentType) {
+  final String? charset = contentType
+      ?.split(';')
+      .map((part) => part.trim().toLowerCase())
+      .where((part) => part.startsWith('charset='))
+      .firstOrNull
+      ?.substring(8)
+      .replaceAll('"', '');
+  return Encoding.getByName(charset) ?? utf8;
 }
